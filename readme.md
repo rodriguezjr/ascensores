@@ -21,3 +21,7 @@
 
 ### Requisitos Previos
 - Python 3.11+
+
+### Desarrollado por
+Ing. Junior Rodriguez
+Ing. Massiel Barrios
