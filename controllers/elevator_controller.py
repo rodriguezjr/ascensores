@@ -1,65 +1,106 @@
+from typing import Dict, List, Optional
 from models.elevator import Elevator, Direction
-from typing import List, Optional
 
 class ElevatorController:
+    """
+    Controlador principal que gestiona la operación de múltiples ascensores,
+    incluyendo solicitudes externas (desde pisos) e internas (desde dentro del ascensor).
+
+    Implementa el patrón Singleton para garantizar un único punto de control.
+    """
+
     _instance = None
-    
+
     def __new__(cls):
         if cls._instance is None:
             cls._instance = super(ElevatorController, cls).__new__(cls)
             cls._instance.initialize()
         return cls._instance
-    
+
     def initialize(self):
-        self.elevators = [Elevator(1), Elevator(2)]
+        """Inicializa el estado del controlador con valores predeterminados"""
+        self.elevators = [Elevator(1), Elevator(2)]  # Dos ascensores
         self.floor_requests = {
-            0: {'up': False, 'down': None},   # Planta baja
+            0: {'up': False, 'down': None},   # Planta baja (no tiene botón down)
             1: {'up': False, 'down': False},
             2: {'up': False, 'down': False},
             3: {'up': False, 'down': False},
-            4: {'up': None, 'down': False}    # Último piso
+            4: {'up': None, 'down': False}    # Último piso (no tiene botón up)
         }
-    
-    def request_elevator(self, floor: int, direction: Direction):
-        """Registra una solicitud de ascensor"""
-        # Validar que el botón existe en este piso
+
+    def request_elevator(self, floor: int, direction: Direction) -> bool:
+        """
+        Procesa una solicitud de ascensor desde un piso específico.
+
+        Args:
+            floor: Piso donde se solicitó el ascensor
+            direction: Dirección solicitada (UP/DOWN)
+
+        Returns:
+            bool: True si la solicitud fue procesada, False si no era válida
+        """
+        # Validar solicitud
         if direction == Direction.UP and self.floor_requests[floor]['up'] is None:
-            return
+            return False
         if direction == Direction.DOWN and self.floor_requests[floor]['down'] is None:
-            return
-        
-        print(f"\nNueva solicitud: Piso {floor}, Dirección {direction.name}")
-        
-        # Registrar la solicitud
+            return False
+
+        # Registrar solicitud
         if direction == Direction.UP:
             self.floor_requests[floor]['up'] = True
         else:
             self.floor_requests[floor]['down'] = True
-        
-        # Encontrar el mejor ascensor
+
+        # Asignar ascensor óptimo
         elevator = self._find_best_elevator(floor, direction)
-        
         if elevator:
-            print(f"Asignando al Ascensor {elevator.id}")
             elevator.add_destination(floor)
-        else:
-            print("No se encontró un ascensor disponible")
-    
+            return True
+        return False
+
+    def handle_internal_request(self, elevator_id: int, floor: int) -> bool:
+        """
+        Procesa una solicitud desde los botones internos de un ascensor.
+
+        Args:
+            elevator_id: ID del ascensor (0 o 1)
+            floor: Piso destino solicitado
+
+        Returns:
+            bool: True si la solicitud fue válida y procesada
+        """
+        if 0 <= elevator_id < len(self.elevators):
+            try:
+                self.elevators[elevator_id].press_internal_button(floor)
+                return True
+            except ValueError:
+                pass
+        return False
+
     def _find_best_elevator(self, floor: int, direction: Direction) -> Optional[Elevator]:
-        """Encuentra el mejor ascensor para atender una solicitud"""
+        """
+        Encuentra el ascensor más adecuado para atender una solicitud.
+
+        Args:
+            floor: Piso solicitado
+            direction: Dirección solicitada
+
+        Returns:
+            Optional[Elevator]: El ascensor seleccionado o None si no hay disponibles
+        """
         best_elevator = None
         min_score = float('inf')
-        
+
         for elevator in self.elevators:
             current_floor = elevator.current_floor
             distance = abs(current_floor - floor)
             score = 0
-            
-            # Prioridad 1: Ascensores que están detenidos y en el mismo piso
+
+            # Prioridad 1: Ascensor detenido en el mismo piso
             if elevator.direction == Direction.IDLE and current_floor == floor:
                 return elevator
-            
-            # Prioridad 2: Ascensores que están yendo en la dirección correcta
+
+            # Prioridad 2: Ascensor moviéndose en la dirección correcta
             if elevator.direction == direction:
                 if (direction == Direction.UP and current_floor <= floor) or \
                    (direction == Direction.DOWN and current_floor >= floor):
@@ -68,67 +109,75 @@ class ElevatorController:
                     score = distance * 3  # Prioridad media
             else:
                 if elevator.direction == Direction.IDLE:
-                    score = distance * 2  # Prioridad media alta
+                    score = distance * 2  # Prioridad media-alta
                 else:
                     score = distance * 4  # Prioridad baja
-            
-            # Ajustar score según destinos pendientes
+
+            # Ajustar score por cantidad de destinos pendientes
             score += len(elevator.destination_floors) * 2
-            
-            print(f"Ascensor {elevator.id} - Piso: {current_floor} - Dirección: {elevator.direction.name} - Score: {score}")
-            
+
             if score < min_score:
                 min_score = score
                 best_elevator = elevator
-        
+
         return best_elevator
-    
+
     def step(self):
-        """Avanza la simulación un paso"""
-        print("\n--- Paso de Simulación ---")
-        
+        """
+        Avanza la simulación un paso, moviendo todos los ascensores según su estado actual
+        y procesando las llegadas a pisos destino.
+        """
         for elevator in self.elevators:
-            print(f"\nAscensor {elevator.id} en piso {elevator.current_floor}")
-            
-            if elevator.destination_floors:
-                next_floor = elevator.destination_floors[0]
-                print(f"Destino: piso {next_floor}")
-                
-                # Mover el ascensor
-                if elevator.current_floor < next_floor:
-                    elevator.current_floor += 1
-                    elevator.direction = Direction.UP
-                    print(f"Subiendo al piso {elevator.current_floor}")
-                elif elevator.current_floor > next_floor:
-                    elevator.current_floor -= 1
-                    elevator.direction = Direction.DOWN
-                    print(f"Bajando al piso {elevator.current_floor}")
-                
-                # Verificar si llegó al piso destino
-                if elevator.current_floor == next_floor:
-                    print(f"¡Ascensor {elevator.id} llegó al piso {next_floor}!")
-                    elevator.destination_floors.pop(0)
-                    self._check_floor_requests(elevator)
-            else:
-                elevator.direction = Direction.IDLE
-                print("Ascensor en espera")
-    
-    def _check_floor_requests(self, elevator: Elevator):
-        """Verifica si hay solicitudes en el piso actual"""
+            elevator.move()
+
+            # Verificar si hay solicitudes en el piso actual
+            if elevator.current_floor in elevator.destination_floors:
+                self._process_arrival(elevator)
+
+    def _process_arrival(self, elevator: Elevator):
+        """
+        Procesa la llegada de un ascensor a un piso destino.
+
+        Args:
+            elevator: Ascensor que llegó a su destino
+        """
         floor = elevator.current_floor
         
-        # Verificar solicitudes en la dirección actual
+        # Limpiar solicitud interna
+        elevator.internal_buttons[floor] = False
+        
+        # Limpiar solicitud externa si existe
         if elevator.direction == Direction.UP and self.floor_requests[floor]['up']:
-            print(f"Recogiendo solicitud de SUBIR en piso {floor}")
             self.floor_requests[floor]['up'] = False
         elif elevator.direction == Direction.DOWN and self.floor_requests[floor]['down']:
-            print(f"Recogiendo solicitud de BAJAR en piso {floor}")
             self.floor_requests[floor]['down'] = False
         elif elevator.direction == Direction.IDLE:
-            # Si está detenido, verificar ambas direcciones
             if self.floor_requests[floor]['up']:
-                print(f"Recogiendo solicitud de SUBIR en piso {floor}")
                 self.floor_requests[floor]['up'] = False
             elif self.floor_requests[floor]['down']:
-                print(f"Recogiendo solicitud de BAJAR en piso {floor}")
                 self.floor_requests[floor]['down'] = False
+
+        # Eliminar el piso de los destinos
+        if floor in elevator.destination_floors:
+            elevator.destination_floors.remove(floor)
+
+        # Actualizar estado del ascensor
+        elevator.update_state()
+
+    def get_status(self) -> Dict:
+        """
+        Devuelve el estado actual del sistema para visualización.
+
+        Returns:
+            Dict: Diccionario con el estado de todos los ascensores y solicitudes
+        """
+        return {
+            'elevators': [{
+                'id': e.id,
+                'current_floor': e.current_floor,
+                'direction': e.direction.name,
+                'destinations': e.destination_floors,
+                'internal_buttons': [k for k, v in e.internal_buttons.items() if v]
+            } for e in self.elevators],
+            'floor_requests': self.floor_requests
+        }
